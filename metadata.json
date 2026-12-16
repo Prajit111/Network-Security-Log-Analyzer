@@ -1,0 +1,6 @@
+{
+  "name": "NetSentinel Flow Analyzer",
+  "description": "Network security log analyzer that ingests CSV and PCAP-derived flow logs, detects suspicious IP, protocol, and payload patterns, and generates SQL-based incident summaries.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

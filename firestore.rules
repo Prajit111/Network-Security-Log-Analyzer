@@ -1,0 +1,235 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validation Blueprints
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidId(data.uid)
+        && isValidString(data.displayName, 1, 120)
+        && isValidString(data.email, 3, 254)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'sourceType', 'totalFlows', 'suspiciousCount', 'criticalCount', 'totalBytes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'sourceType', 'totalFlows', 'suspiciousCount', 'criticalCount', 'totalBytes', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isValidString(data.name, 1, 140)
+        && data.sourceType in ['csv', 'pcap_json', 'zeek_tsv', 'sample']
+        && data.totalFlows is int && data.totalFlows >= 0 && data.totalFlows <= 1000000
+        && data.suspiciousCount is int && data.suspiciousCount >= 0 && data.suspiciousCount <= 1000000
+        && data.criticalCount is int && data.criticalCount >= 0 && data.criticalCount <= 1000000
+        && data.totalBytes is int && data.totalBytes >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFlowLog(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'timestamp', 'srcIp', 'srcPort', 'dstIp', 'dstPort', 'protocol', 'bytes', 'packets', 'flags', 'payloadSnippet', 'severity', 'threatType', 'ruleMatched', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'timestamp', 'srcIp', 'srcPort', 'dstIp', 'dstPort', 'protocol', 'bytes', 'packets', 'flags', 'payloadSnippet', 'severity', 'threatType', 'ruleMatched', 'createdAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.workspaceId == workspaceId
+        && isValidId(data.workspaceId)
+        && isValidString(data.timestamp, 1, 64)
+        && isValidString(data.srcIp, 1, 64)
+        && data.srcPort is int && data.srcPort >= 0 && data.srcPort <= 65535
+        && isValidString(data.dstIp, 1, 64)
+        && data.dstPort is int && data.dstPort >= 0 && data.dstPort <= 65535
+        && isValidString(data.protocol, 1, 24)
+        && data.bytes is int && data.bytes >= 0
+        && data.packets is int && data.packets >= 0
+        && isValidString(data.flags, 0, 32)
+        && isValidString(data.payloadSnippet, 0, 512)
+        && data.severity in ['normal', 'low', 'medium', 'high', 'critical']
+        && isValidString(data.threatType, 0, 120)
+        && isValidString(data.ruleMatched, 0, 120)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidIncident(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'srcIp', 'threatCategory', 'severity', 'flowCount', 'totalBytes', 'targetPorts', 'firstSeen', 'lastSeen', 'status', 'summary', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'srcIp', 'threatCategory', 'severity', 'flowCount', 'totalBytes', 'targetPorts', 'firstSeen', 'lastSeen', 'status', 'summary', 'createdAt', 'updatedAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.workspaceId == workspaceId
+        && isValidId(data.workspaceId)
+        && isValidString(data.srcIp, 1, 64)
+        && isValidString(data.threatCategory, 1, 120)
+        && data.severity in ['low', 'medium', 'high', 'critical']
+        && data.flowCount is int && data.flowCount >= 1
+        && data.totalBytes is int && data.totalBytes >= 0
+        && data.targetPorts is list
+        && data.targetPorts.size() <= 16
+        && (data.targetPorts.size() == 0 || data.targetPorts[0] is int)
+        && isValidString(data.firstSeen, 1, 64)
+        && isValidString(data.lastSeen, 1, 64)
+        && data.status in ['open', 'investigating', 'mitigated']
+        && isValidString(data.summary, 1, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedReport(data, workspaceId) {
+      return data.keys().hasAll(['ownerId', 'workspaceId', 'title', 'description', 'sqlQuery', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'workspaceId', 'title', 'description', 'sqlQuery', 'createdAt'])
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && data.workspaceId == workspaceId
+        && isValidId(data.workspaceId)
+        && isValidString(data.title, 1, 120)
+        && isValidString(data.description, 0, 300)
+        && isValidString(data.sqlQuery, 1, 4000)
+        && data.createdAt is timestamp;
+    }
+
+    function ownsWorkspace(workspaceId) {
+      return isVerified()
+        && isValidId(workspaceId)
+        && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+        && get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+    }
+
+    // Users Collection (Strict PII isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isOwner(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerified()
+        && isOwner(userId)
+        && isValidUser(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Workspaces Collection
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && isVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isVerified() && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(workspaceId)
+        && isVerified()
+        && isValidWorkspace(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(workspaceId)
+        && isVerified()
+        && existing().ownerId == request.auth.uid
+        && isValidWorkspace(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalFlows', 'suspiciousCount', 'criticalCount', 'totalBytes', 'updatedAt'])
+        );
+      allow delete: if isValidId(workspaceId) && isVerified() && existing().ownerId == request.auth.uid;
+
+      // Flow Logs Subcollection
+      match /flowLogs/{flowId} {
+        allow get: if isValidId(flowId) && ownsWorkspace(workspaceId);
+        allow list: if isVerified() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(flowId)
+          && isVerified()
+          && isValidFlowLog(incoming(), workspaceId)
+          && incoming().createdAt == request.time
+          && (
+            ownsWorkspace(workspaceId) ||
+            (
+              existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+              getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid
+            )
+          );
+        allow update: if false;
+        allow delete: if isValidId(flowId) && ownsWorkspace(workspaceId);
+      }
+
+      // Incidents Subcollection
+      match /incidents/{incidentId} {
+        allow get: if isValidId(incidentId) && ownsWorkspace(workspaceId);
+        allow list: if isVerified() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(incidentId)
+          && isVerified()
+          && isValidIncident(incoming(), workspaceId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            ownsWorkspace(workspaceId) ||
+            (
+              existsAfter(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+              getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid
+            )
+          );
+        allow update: if isValidId(incidentId)
+          && ownsWorkspace(workspaceId)
+          && isValidIncident(incoming(), workspaceId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().workspaceId == existing().workspaceId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isValidId(incidentId) && ownsWorkspace(workspaceId);
+      }
+
+      // Saved Reports Subcollection
+      match /savedReports/{reportId} {
+        allow get: if isValidId(reportId) && ownsWorkspace(workspaceId);
+        allow list: if isVerified() && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(reportId)
+          && ownsWorkspace(workspaceId)
+          && isValidSavedReport(incoming(), workspaceId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(reportId) && ownsWorkspace(workspaceId);
+      }
+    }
+  }
+}
